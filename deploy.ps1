@@ -10,9 +10,9 @@ param(
     [string]$Solo = "todo"
 )
 
-$SSH_KEY    = "C:\Users\Pablo\.ssh\cecolivenc"
+$SSH_KEY    = "$env:USERPROFILE\.ssh\cecolivenc" # Ruta dinámica al perfil del usuario actual
 $SERVER     = "root@178.104.136.39"
-$REPO_LOCAL = "C:\Users\Pablo\OneDrive\Documentos\paginacolivenc2\pagina-colivenc"
+$REPO_LOCAL = $PSScriptRoot # Ruta dinámica a la carpeta donde está el script
 $BACK_LOCAL = "$REPO_LOCAL\backend"
 $FRONT_DIST = "$REPO_LOCAL\frontend\dist\pagina-colivenc"
 $BACK_REMOTE = "/var/www/cecolivenc/repo/backend"
