@@ -196,8 +196,8 @@ app.use('/disciplinas', disciplinasRoutes);
 const mongoUri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/colivenc";
 mongoose
   .connect(mongoUri)
-  .then(() => console.log("Conectado a MongoDB Atlas"))
-  .catch((err) => console.log("Error al conectar a MongoDB:", err));
+  .then(() => console.log("Conectado a MongoDB"))
+  .catch((err) => console.error("Error al conectar a MongoDB:", err));
 
 // Manejador de errores global — evita exponer stack traces al cliente
 app.use((err, req, res, next) => {

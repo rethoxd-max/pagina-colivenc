@@ -170,20 +170,57 @@
                         <span class="nf-badge">máx. 5</span>
                     </label>
 
-                    <div class="nf-enlace-row"
-                        *ngFor="let enlace of enlaces.controls; let i = index"
-                        [formGroupName]="i">
-                        <input type="text" class="nf-input" formControlName="nombre"
-                            placeholder="Circular, Reglamento..." />
-                        <input type="url" class="nf-input" formControlName="url"
-                            placeholder="https://..." />
-                        <button type="button" class="nf-btn-remove" (click)="removeEnlace(i)" title="Eliminar">
-                            <i class="fas fa-times"></i>
-                        </button>
+                    <div class="nf-enlace-list">
+                        <div class="nf-enlace-item" *ngFor="let enlace of enlaces.controls; let i = index" [formGroupName]="i">
+                            
+                            <div class="nf-enlace-main">
+                                <input type="text" class="nf-input" formControlName="nombre" placeholder="Nombre del enlace (ej. Reglamento)" />
+                                
+                                <div class="nf-enlace-type-selector">
+                                    <label class="nf-enlace-radio">
+                                        <input type="radio" formControlName="tipo" value="url">
+                                        <span><i class="fas fa-link"></i> URL</span>
+                                    </label>
+                                    <label class="nf-enlace-radio">
+                                        <input type="radio" formControlName="tipo" value="file">
+                                        <span><i class="fas fa-file-upload"></i> Archivo</span>
+                                    </label>
+                                </div>
+
+                                <button type="button" class="nf-btn-remove" (click)="removeEnlace(i)" title="Eliminar">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+
+                            <div class="nf-enlace-content">
+                                <!-- Input de URL -->
+                                <input *ngIf="enlace.get('tipo')?.value === 'url'" type="url" class="nf-input" formControlName="valor" placeholder="https://ejemplo.com/documento.pdf" />
+                                
+                                <!-- Input de Archivo -->
+                                <div *ngIf="enlace.get('tipo')?.value === 'file'">
+                                    <!-- Mostrar archivo existente -->
+                                    <div *ngIf="enlace.get('valor')?.value && !enlace.get('fileSource')?.value" class="nf-existing-file">
+                                        <i class="fas fa-file-alt"></i>
+                                        <a [href]="enlace.get('valor')?.value" target="_blank" class="nf-existing-file-name">{{ getFileName(enlace.get('valor')?.value) }}</a>
+                                        <label class="nf-btn-replace">
+                                            Reemplazar
+                                            <input type="file" (change)="onEnlaceFileSelected($event, i)" class="nf-upload-input">
+                                        </label>
+                                    </div>
+
+                                    <!-- Subir nuevo archivo -->
+                                    <label class="nf-upload" *ngIf="!enlace.get('valor')?.value || enlace.get('fileSource')?.value">
+                                        <i class="fas fa-cloud-upload-alt nf-upload-icon"></i>
+                                        <span *ngIf="!enlace.get('fileSource')?.value" class="nf-upload-text">Seleccionar archivo</span>
+                                        <span *ngIf="enlace.get('fileSource')?.value" class="nf-upload-text">{{ enlace.get('fileSource')?.value.name }}</span>
+                                        <input type="file" (change)="onEnlaceFileSelected($event, i)" class="nf-upload-input">
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
-                    <button type="button" class="nf-btn-add"
-                        (click)="addEnlace()" [disabled]="enlaces.length >= 5">
+                    <button type="button" class="nf-btn-add" (click)="addEnlace()" [disabled]="enlaces.length >= 5">
                         <i class="fas fa-plus"></i> Añadir enlace
                     </button>
                 </div>
@@ -204,4 +241,3 @@
 
     </div>
 </div>
-

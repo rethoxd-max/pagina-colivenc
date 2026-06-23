@@ -127,10 +127,7 @@ export class CompeticionFormComponent implements OnInit {
           // Cargar enlaces existentes
           if (competicion.enlaces && competicion.enlaces.length > 0) {
             competicion.enlaces.forEach((enlace: any) => {
-              this.enlaces.push(this.fb.group({
-                nombre: [enlace.nombre, Validators.required],
-                url: [enlace.url, Validators.required],
-              }));
+              this.enlaces.push(this.createEnlaceGroup(enlace));
             });
           }
 
@@ -359,17 +356,59 @@ export class CompeticionFormComponent implements OnInit {
     return this.competicionForm.get('enlaces') as FormArray;
   }
 
+  createEnlaceGroup(enlace: any = {}): FormGroup {
+    const enlaceGroup = this.fb.group({
+      nombre: [enlace.nombre || '', Validators.required],
+      tipo: [enlace.tipo || 'url', Validators.required],
+      valor: [enlace.valor || ''], // URL string o file path
+      fileSource: [null] // Para el objeto File de nuevas subidas
+    });
+
+    // Validadores dinámicos para 'valor'
+    enlaceGroup.get('tipo')?.valueChanges.subscribe(tipo => {
+      const valorControl = enlaceGroup.get('valor');
+      if (tipo === 'url') {
+        valorControl?.setValidators([Validators.required, Validators.pattern('https?://.+')]);
+      } else { // file
+        valorControl?.clearValidators();
+      }
+      valorControl?.updateValueAndValidity();
+    });
+
+    // Disparar el cambio una vez para establecer los validadores iniciales
+    enlaceGroup.get('tipo')?.updateValueAndValidity({ emitEvent: true });
+
+    return enlaceGroup;
+  }
+
   addEnlace(): void {
     if (this.enlaces.length < 5) {
-      this.enlaces.push(this.fb.group({
-        nombre: ['', Validators.required],
-        url: ['', Validators.required],
-      }));
+      this.enlaces.push(this.createEnlaceGroup());
     }
   }
 
   removeEnlace(index: number): void {
     this.enlaces.removeAt(index);
+  }
+
+  onEnlaceFileSelected(event: any, index: number): void {
+    const file = event.target.files[0];
+    if (file) {
+      this.enlaces.at(index).patchValue({
+        fileSource: file,
+        valor: '' // Limpiamos valor para indicar que es un archivo nuevo/reemplazado
+      });
+    }
+  }
+
+  getFileName(path: string): string {
+    if (!path) { return ''; }
+    try {
+      // Maneja tanto URLs completas como rutas simples
+      return decodeURIComponent(path.split('/').pop() || '');
+    } catch (e) {
+      return path.split('/').pop() || '';
+    }
   }
 
   // Método para limpiar la selección de archivo y volver a mostrar la imagen existente
@@ -433,9 +472,39 @@ export class CompeticionFormComponent implements OnInit {
       formData.append('existingImage', this.existingImage);
     }
 
-    // Enviar enlaces como JSON
-    const enlaces = this.enlaces.value;
-    formData.append('enlaces', JSON.stringify(enlaces));
+    // Enviar enlaces como JSON y los archivos aparte
+    const enlacesParaEnviar: any[] = [];
+    const enlaceFiles: File[] = [];
+
+    this.enlaces.controls.forEach(control => {
+      const group = control as FormGroup;
+      const enlace = group.getRawValue();
+
+      if (enlace.tipo === 'url') {
+        enlacesParaEnviar.push({
+          nombre: enlace.nombre,
+          tipo: 'url',
+          valor: enlace.valor
+        });
+      } else if (enlace.tipo === 'file') {
+        if (enlace.fileSource) { // Archivo nuevo o de reemplazo
+          enlacesParaEnviar.push({
+            nombre: enlace.nombre,
+            tipo: 'file',
+            valor: 'NEW_FILE' // Placeholder para el backend
+          });
+          enlaceFiles.push(enlace.fileSource);
+        } else if (enlace.valor) { // Archivo existente, sin cambios
+          enlacesParaEnviar.push({
+            nombre: enlace.nombre,
+            tipo: 'file',
+            valor: enlace.valor
+          });
+        }
+      }
+    });
+    formData.append('enlaces', JSON.stringify(enlacesParaEnviar));
+    enlaceFiles.forEach((file) => { formData.append('enlaces_files', file); });
 
     if (this.categoriasSeleccionadas!.length < 1) {
       this.categoriasSeleccionadas = [];

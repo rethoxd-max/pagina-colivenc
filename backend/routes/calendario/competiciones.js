@@ -15,26 +15,27 @@ if (!fs.existsSync(UPLOAD_DIR)) {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
-// Configuración de multer para almacenar imágenes
+// Configuración de multer para almacenar archivos
 const storage = multer.diskStorage({
     destination: function (req, file, cb) {
         cb(null, UPLOAD_DIR);
     },
     filename: function (req, file, cb) {
-        cb(null, Date.now() + path.extname(file.originalname));
+        const safeOriginalName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+        cb(null, Date.now() + '-' + safeOriginalName);
     }
 });
 
 const upload = multer({ 
     storage: storage,
-    limits: {
-        fileSize: 5 * 1024 * 1024 // límite de 5MB
-    },
-    fileFilter: (req, file, cb) => {
-        if (file.mimetype.startsWith('image/')) cb(null, true);
-        else cb(new Error('Solo se permiten imágenes'));
-    }
+    limits: { fileSize: 10 * 1024 * 1024 } // 10MB
 });
+
+const uploadFields = upload.fields([
+    { name: 'image', maxCount: 1 },
+    { name: 'enlaces_files', maxCount: 5 }
+]);
+
 
 // Obtener todas las competiciones
 router.get('/', async (req, res) => {
@@ -69,7 +70,7 @@ router.post('/', auth, (req, res, next) => {
         return res.status(403).json({ message: 'Se requiere rol Admin o Editor' });
     }
     next();
-}, upload.single('image'), async (req, res) => {
+}, uploadFields, async (req, res) => {
     try {
         const { nombre, fecha, lugar, descripcion, tipo } = req.body;
         let { pruebas, categorias } = req.body;
@@ -100,13 +101,27 @@ router.post('/', auth, (req, res, next) => {
         if (req.body.enlaces) {
             try {
                 enlaces = JSON.parse(req.body.enlaces);
-                if (!Array.isArray(enlaces)) enlaces = [];
             } catch (e) {
                 enlaces = [];
             }
         }
 
-        // Convertir las pruebas a un array de ObjectId
+        // Procesar archivos de enlaces
+        const enlaceFiles = req.files['enlaces_files'] || [];
+        let fileIndex = 0;
+        const processedEnlaces = enlaces.map(enlace => {
+            if (enlace.tipo === 'file' && enlace.valor === 'NEW_FILE') {
+                if (enlaceFiles[fileIndex]) {
+                    const newEnlace = { ...enlace, valor: `${BASE_URL}/uploads/competiciones/${enlaceFiles[fileIndex].filename}` };
+                    fileIndex++;
+                    return newEnlace;
+                }
+                return null; // Si se esperaba un archivo y no llegó
+            }
+            return enlace;
+        }).filter(Boolean); // Eliminar nulos
+
+
         let pruebaIds;
         try {
             pruebaIds = pruebas.filter(id => id && mongoose.Types.ObjectId.isValid(id)).map(id => new ObjectId(id));
@@ -121,16 +136,9 @@ router.post('/', auth, (req, res, next) => {
             return res.status(400).json({ message: 'Invalid ObjectId format for categorias' });
         }
 
-        // Verificar si el archivo se subió correctamente
-        if (req.file) {
-            const filePath = path.join(UPLOAD_DIR, req.file.filename);
-            if (!fs.existsSync(filePath)) {
-                return res.status(500).json({ msg: 'Error al guardar la imagen' });
-            }
-        }
-
         // Imagen
-        const imageUrl = req.file ? `${BASE_URL}/uploads/competiciones/${req.file.filename}` : null;
+        const mainImageFile = req.files['image'] ? req.files['image'][0] : null;
+        const imageUrl = mainImageFile ? `${BASE_URL}/uploads/competiciones/${mainImageFile.filename}` : null;
 
         const competicion = new Competicion({
             nombre,
@@ -138,11 +146,11 @@ router.post('/', auth, (req, res, next) => {
             lugar,
             descripcion,
             tipo,
-            imageUrl,
-            pruebas: pruebaIds,
-            categorias: categoriaIds,
-            enlaces,
             disciplina: req.body.disciplina || null,
+            categorias: categoriaIds,
+            pruebas: pruebaIds,
+            imageUrl,
+            enlaces: processedEnlaces,
         });
 
         const nuevaCompeticion = await competicion.save();
@@ -150,11 +158,11 @@ router.post('/', auth, (req, res, next) => {
     } catch (err) {
         console.error('Error al crear competición:', err);
         // Si hay un error y se subió un archivo, eliminarlo
-        if (req.file) {
-            const filePath = path.join(UPLOAD_DIR, req.file.filename);
-            if (fs.existsSync(filePath)) {
-                fs.unlinkSync(filePath);
+        if (req.files) {
+            if (req.files.image) {
+                fs.unlinkSync(req.files.image[0].path);
             }
+            if (req.files.enlaces_files) { req.files.enlaces_files.forEach(f => fs.unlinkSync(f.path)); }
         }
         res.status(400).json({ message: err.message });
     }
@@ -166,12 +174,14 @@ router.put('/:id', auth, (req, res, next) => {
         return res.status(403).json({ message: 'Se requiere rol Admin o Editor' });
     }
     next();
-}, upload.single('image'), async (req, res) => {
+}, uploadFields, async (req, res) => {
     try {
         const competicion = await Competicion.findById(req.params.id);
         if (!competicion) {
             return res.status(404).json({ msg: 'Competición no encontrada' });
         }
+
+        const oldEnlaces = competicion.enlaces || [];
 
         // Actualizar los datos básicos de la competición
         competicion.nombre = req.body.nombre || competicion.nombre;
@@ -203,35 +213,58 @@ router.put('/:id', auth, (req, res, next) => {
 
         // Actualizar enlaces
         if (req.body.enlaces !== undefined) {
+            let nuevosEnlaces = [];
             try {
-                const parsed = JSON.parse(req.body.enlaces);
-                competicion.enlaces = Array.isArray(parsed) ? parsed : [];
+                nuevosEnlaces = JSON.parse(req.body.enlaces);
             } catch (e) {
-                competicion.enlaces = [];
+                nuevosEnlaces = [];
             }
+
+            // Procesar archivos de enlaces subidos
+            const enlaceFiles = req.files['enlaces_files'] || [];
+            let fileIndex = 0;
+            const processedEnlaces = nuevosEnlaces.map(enlace => {
+                if (enlace.tipo === 'file' && enlace.valor === 'NEW_FILE') {
+                    if (enlaceFiles[fileIndex]) {
+                        const newEnlace = { ...enlace, valor: `${BASE_URL}/uploads/competiciones/${enlaceFiles[fileIndex].filename}` };
+                        fileIndex++;
+                        return newEnlace;
+                    }
+                    return null;
+                }
+                return enlace;
+            }).filter(Boolean);
+
+            // Identificar y eliminar archivos de enlaces antiguos que ya no se usan
+            const nuevosValoresFicheros = processedEnlaces.filter(e => e.tipo === 'file' && e.valor).map(e => e.valor);
+            oldEnlaces.forEach(oldEnlace => {
+                if (oldEnlace.tipo === 'file' && oldEnlace.valor && !nuevosValoresFicheros.includes(oldEnlace.valor)) {
+                    const oldFilename = oldEnlace.valor.split('/').pop();
+                    const oldFilePath = path.join(UPLOAD_DIR, oldFilename);
+                    if (fs.existsSync(oldFilePath)) {
+                        fs.unlinkSync(oldFilePath);
+                    }
+                }
+            });
+
+            competicion.enlaces = processedEnlaces;
         }
 
         // Actualizar disciplina
         competicion.disciplina = req.body.disciplina || null;
 
         // Manejar la imagen
-        if (req.file) {
+        const mainImageFile = req.files['image'] ? req.files['image'][0] : null;
+        if (mainImageFile) {
             if (competicion.imageUrl) {
                 const oldFilename = competicion.imageUrl.split('/').pop();
                 const oldImagePath = path.join(UPLOAD_DIR, oldFilename);
-                if (fs.existsSync(oldImagePath)) {
-                    fs.unlinkSync(oldImagePath);
-                }
+                if (fs.existsSync(oldImagePath)) { fs.unlinkSync(oldImagePath); }
             }
-
-            // Verificar si la nueva imagen se subió correctamente
-            const newFilePath = path.join(UPLOAD_DIR, req.file.filename);
-            if (!fs.existsSync(newFilePath)) {
-                return res.status(500).json({ msg: 'Error al guardar la nueva imagen' });
-            }
-
             // Actualizar con la nueva imagen
-            competicion.imageUrl = `${BASE_URL}/uploads/competiciones/${req.file.filename}`;
+            competicion.imageUrl = `${BASE_URL}/uploads/competiciones/${mainImageFile.filename}`;
+        } else if (req.body.existingImage === 'null') { // Si se eliminó la imagen en el frontend
+            competicion.imageUrl = null;
         }
 
         await competicion.save();
@@ -239,11 +272,11 @@ router.put('/:id', auth, (req, res, next) => {
     } catch (error) {
         console.error('Error al actualizar competición:', error);
         // Si hay un error y se subió un archivo, eliminarlo
-        if (req.file) {
-            const filePath = path.join(UPLOAD_DIR, req.file.filename);
-            if (fs.existsSync(filePath)) {
-                fs.unlinkSync(filePath);
+        if (req.files) {
+            if (req.files.image) {
+                fs.unlinkSync(req.files.image[0].path);
             }
+            if (req.files.enlaces_files) { req.files.enlaces_files.forEach(f => fs.unlinkSync(f.path)); }
         }
         res.status(500).json({ msg: 'Error en el servidor', error: error.message });
     }
@@ -269,6 +302,17 @@ router.delete('/:id', auth, (req, res, next) => {
             if (fs.existsSync(imagePath)) {
                 fs.unlinkSync(imagePath);
             }
+        }
+
+        // Eliminar archivos de enlaces asociados
+        if (competicion.enlaces && competicion.enlaces.length > 0) {
+            competicion.enlaces.forEach(enlace => {
+                if (enlace.tipo === 'file' && enlace.valor) {
+                    const filename = enlace.valor.split('/').pop();
+                    const filePath = path.join(UPLOAD_DIR, filename);
+                    if (fs.existsSync(filePath)) { fs.unlinkSync(filePath); }
+                }
+            });
         }
 
         await competicion.deleteOne();
