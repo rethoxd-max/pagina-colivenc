@@ -42,7 +42,7 @@ Write-Host "      Git OK" -ForegroundColor Green
 # ── Backend ───────────────────────────────────────────────────
 if ($Solo -eq "todo" -or $Solo -eq "backend") {
     Write-Host "`n[2/4] Subiendo backend al servidor..." -ForegroundColor Cyan
-    scp -i $SSH_KEY -r `
+    scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $SSH_KEY -r `
         "$BACK_LOCAL\models" `
         "$BACK_LOCAL\routes" `
         "$BACK_LOCAL\services" `
@@ -51,7 +51,7 @@ if ($Solo -eq "todo" -or $Solo -eq "backend") {
         "$BACK_LOCAL\utils" `
         "$BACK_LOCAL\index.js" `
         "${SERVER}:${BACK_REMOTE}/"
-    ssh -i $SSH_KEY $SERVER "pm2 restart cecolivenc-backend"
+    ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $SSH_KEY $SERVER "pm2 restart cecolivenc-backend"
     Write-Host "      Backend OK" -ForegroundColor Green
 }
 
@@ -66,8 +66,8 @@ if ($Solo -eq "todo" -or $Solo -eq "frontend") {
     }
 
     Write-Host "`n[4/4] Subiendo frontend y corrigiendo permisos..." -ForegroundColor Cyan
-    scp -i $SSH_KEY -r "$FRONT_DIST\." "${SERVER}:${FRONT_REMOTE}/"
-    ssh -i $SSH_KEY $SERVER "chmod 755 /var/www/cecolivenc && find $FRONT_REMOTE -type d -exec chmod 755 {} + && find $FRONT_REMOTE -type f -exec chmod 644 {} + && systemctl reload nginx"
+    scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $SSH_KEY -r "$FRONT_DIST\." "${SERVER}:${FRONT_REMOTE}/"
+    ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $SSH_KEY $SERVER "chmod 755 /var/www/cecolivenc && find $FRONT_REMOTE -type d -exec chmod 755 {} + && find $FRONT_REMOTE -type f -exec chmod 644 {} + && systemctl reload nginx"
     Write-Host "      Frontend OK" -ForegroundColor Green
 }
 
